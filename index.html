@@ -28,6 +28,7 @@ button.danger{color:var(--bad)}
 button:disabled{opacity:.5}
 .tabs{display:flex;gap:6px;margin-top:12px;overflow-x:auto}
 .tabs button{flex:none;min-height:38px;border-radius:19px;font-size:14px}
+.tabs#tabs{gap:5px}.tabs#tabs button{font-size:13px;padding:0 10px}
 .tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .tools{display:flex;gap:8px;margin-top:10px}
 .tools input{flex:1}
@@ -111,6 +112,7 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:12px;
   <div class="hd"><div><h1>不法投棄記録</h1><p class="sub" id="sumline"></p><p class="sub" id="errline" style="color:var(--bad)"></p></div><button id="openSet" type="button">設定</button></div>
   <div class="tabs" id="tabs">
     <button type="button" data-f="all" class="on">すべて</button>
+    <button type="button" data-f="open">未回収</button>
     <button type="button" data-f="0">未報告</button>
     <button type="button" data-f="1">報告済み</button>
     <button type="button" data-f="2">回収済み</button>
@@ -340,7 +342,7 @@ function normOrd(){
 function view(){
   const q=$('q').value.trim().toLowerCase(),custom=cfg.sort==='custom';
   if(custom)normOrd();
-  return items.filter(o=>(filt==='all'||String(o.st)===filt)&&(!q||[o.station,o.bld,o.spot,o.place,o.addr,o.kind,o.src,o.comment].join(' ').toLowerCase().includes(q))).sort(custom?((a,b)=>(a.ord-b.ord)||(a.t-b.t)):((a,b)=>b.t-a.t));
+  return items.filter(o=>(filt==='all'||(filt==='open'?o.st!==2:String(o.st)===filt))&&(!q||[o.station,o.bld,o.spot,o.place,o.addr,o.kind,o.src,o.comment].join(' ').toLowerCase().includes(q))).sort(custom?((a,b)=>(a.ord-b.ord)||(a.t-b.t)):((a,b)=>b.t-a.t));
 }
 function itemHtml(o,n){
   const cm=n!==0;
@@ -350,7 +352,7 @@ function render(){
   const q=$('q').value.trim();
   const list=view(),custom=cfg.sort==='custom';
   const n0=items.filter(o=>o.st===0).length;
-  $('sumline').textContent=(cfg.name?cfg.name+'　':'')+`全${items.length}件・未報告${n0}件`;
+  $('sumline').textContent=(cfg.name?cfg.name+'　':'')+`全${items.length}件・未回収${items.filter(o=>o.st!==2).length}件・未報告${n0}件`;
   [...$('sortTabs').children].forEach(b=>b.classList.toggle('on',b.dataset.s===(custom?'custom':'date')));
   if(!items.length){$('list').innerHTML=`<div class="empty"><p>まだ記録がありません。<br>下の「撮影して記録」から始めましょう。</p><p class="hint">最初に「設定」で団地名と号棟を登録しておくと便利です。</p></div>`;return}
   if(!list.length){$('list').innerHTML=`<p class="empty">条件に合う記録はありません。</p>`;return}
