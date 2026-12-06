@@ -66,6 +66,19 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 .mrow button.ask{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700}
 .nph{width:92px;height:92px;border-radius:8px;background:var(--line);color:var(--sub);font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center}
 .bar .shoot{min-width:0}.bar button.sm{flex:none;padding:0 12px}
+.item .num{position:absolute;left:4px;top:4px;min-height:0;width:30px;height:30px;padding:0;border-radius:15px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:700;border:0;box-shadow:0 0 0 2px var(--card)}
+.item .mv{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+.item .mv button{min-height:42px;width:46px;padding:0;font-size:16px}
+.item.cm .t,.item.cm .p{padding-right:104px}
+.mvdlg{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--bg);border:1px solid var(--ink);border-radius:14px;padding:12px;z-index:20;display:none;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.mvdlg.on{display:block}
+.mvdlg .mrow{margin-top:8px}
+.vt{display:flex;gap:6px;margin:0 0 10px}.vt button{flex:1;min-height:40px;font-size:14px}.vt button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grp{display:flex;align-items:center;gap:8px;margin:18px 0 8px;padding:6px 0;border-bottom:2px solid var(--ink)}
+.grp .gn{min-height:0;width:32px;height:32px;padding:0;border-radius:16px;background:var(--ink);color:var(--bg);border:0;font-size:14px;font-weight:700;flex:none}
+.grp .gt{flex:1;font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grp .gt small{font-weight:400;color:var(--sub);margin-left:6px}
+.grp .gm{display:flex;gap:6px;flex:none}.grp .gm button{min-height:42px;width:46px;padding:0;font-size:16px}
 .empty{text-align:center;padding:50px 10px;color:var(--sub)}
 .bar{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;justify-content:center;z-index:5}
 .bar .shoot{flex:1;max-width:460px;min-height:58px;font-size:19px}
@@ -102,6 +115,7 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:12px;
     <button type="button" data-f="1">報告済み</button>
     <button type="button" data-f="2">回収済み</button>
   </div>
+  <div class="tabs" id="sortTabs" style="margin-top:8px"><button type="button" data-s="date" class="on">日付順</button><button type="button" data-s="custom">自分の並び順</button></div>
   <div class="tools"><input id="q" type="search" placeholder="号棟・場所・コメントで検索" aria-label="検索"></div>
 </header>
 <main id="list"></main>
@@ -210,6 +224,7 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:12px;
   <div id="mapEl"></div>
   <div class="mpanel" id="mpanel"></div>
 </section>
+<div class="mvdlg" id="mvdlg"><div id="mvtxt"></div><div class="mrow"><input id="mvn" type="number" inputmode="numeric" min="1"><button class="pri" id="mvgo" type="button">移動</button><button id="mvno" type="button">やめる</button></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -231,6 +246,7 @@ let cfg={...DEF};
 let lsCfg=null;
 try{lsCfg=localStorage.getItem('cfg');cfg={...DEF,...JSON.parse(lsCfg||'{}')}}catch(e){}
 if(!Array.isArray(cfg.stations))cfg.stations=[];
+if(cfg.sort!=='custom')cfg.sort='date';
 function saveCfg(){try{localStorage.setItem('cfg',JSON.stringify(cfg))}catch(e){}if(idb&&!memMode){IDB.put({id:'__cfg',cfg}).catch(()=>{})}}
 const split=s=>s.split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);
 
@@ -315,19 +331,100 @@ async function lookup(lat,lng){
 
 /* ---------- 一覧 ---------- */
 let filt='all';
+function normOrd(){
+  const miss=items.filter(o=>o.ord==null);if(!miss.length)return;
+  let m=items.reduce((x,o)=>o.ord==null?x:Math.max(x,o.ord),-1);
+  miss.sort((a,b)=>a.t-b.t).forEach(o=>{o.ord=++m});
+  miss.forEach(o=>{putRec(o).catch(()=>{})});
+}
+function view(){
+  const q=$('q').value.trim().toLowerCase(),custom=cfg.sort==='custom';
+  if(custom)normOrd();
+  return items.filter(o=>(filt==='all'||String(o.st)===filt)&&(!q||[o.station,o.bld,o.spot,o.place,o.addr,o.kind,o.src,o.comment].join(' ').toLowerCase().includes(q))).sort(custom?((a,b)=>(a.ord-b.ord)||(a.t-b.t)):((a,b)=>b.t-a.t));
+}
+function itemHtml(o,n){
+  const cm=n!==0;
+  return `<div class="item${cm?' cm':''}" role="button" tabindex="0" data-id="${esc(o.id)}">${o.thumb?`<img src="${esc(o.thumb)}" alt="">`:'<div class="nph">写真なし</div>'}${cm?`${n>0?`<button class="num" type="button" data-num="${esc(o.id)}" aria-label="番号を指定して移動">${n}</button>`:''}<div class="mv"><button type="button" data-mv="up" data-id="${esc(o.id)}" aria-label="1つ上へ">▲</button><button type="button" data-mv="dn" data-id="${esc(o.id)}" aria-label="1つ下へ">▼</button></div>`:''}<div><div class="t">${hm(o.t)}<span class="st s${o.st}">${STATES[o.st]}</span>${o.src?`<span>${esc(o.src)}</span>`:''}${o.kind?`<span>${esc(o.kind)}</span>`:''}</div><div class="p">${esc(placeText(o)||'場所未入力')}</div><div class="a">${esc(o.addr||'')}</div><div class="c">${esc(o.comment||'')}</div></div><button class="idel" type="button" data-del="${esc(o.id)}">削除</button></div>`;
+}
 function render(){
-  const q=$('q').value.trim().toLowerCase();
-  const list=items.filter(o=>(filt==='all'||String(o.st)===filt)&&(!q||[o.station,o.bld,o.spot,o.place,o.addr,o.kind,o.src,o.comment].join(' ').toLowerCase().includes(q))).sort((a,b)=>b.t-a.t);
+  const q=$('q').value.trim();
+  const list=view(),custom=cfg.sort==='custom';
   const n0=items.filter(o=>o.st===0).length;
   $('sumline').textContent=(cfg.name?cfg.name+'　':'')+`全${items.length}件・未報告${n0}件`;
+  [...$('sortTabs').children].forEach(b=>b.classList.toggle('on',b.dataset.s===(custom?'custom':'date')));
   if(!items.length){$('list').innerHTML=`<div class="empty"><p>まだ記録がありません。<br>下の「撮影して記録」から始めましょう。</p><p class="hint">最初に「設定」で団地名と号棟を登録しておくと便利です。</p></div>`;return}
   if(!list.length){$('list').innerHTML=`<p class="empty">条件に合う記録はありません。</p>`;return}
+  if(custom){
+    const gv=cfg.view==='group';
+    let h=`<div class="day"><span>自分の並び順　${list.length}件</span><button type="button" data-rep="${esc(list.map(o=>o.id).join(','))}" data-keep="1">この順で報告文</button></div><div class="vt"><button type="button" data-v="item" class="${gv?'':'on'}">ひとつずつ</button><button type="button" data-v="group" class="${gv?'on':''}">置き場所ごと</button></div>`;
+    if(!gv){
+      h+=`<p class="hint" style="margin:0 0 10px">▲▼で1つずつ移動します。左上の番号をタップすると、番号を指定して移動できます。</p>`+list.map((o,i)=>itemHtml(o,i+1)).join('');
+    }else{
+      const G=groups(list);
+      h+=`<p class="hint" style="margin:0 0 10px">置き場所ごとに、まとめて移動します。丸い番号をタップすると、番号を指定して移動できます。各記録の▲▼は、その置き場所の中だけで動きます。</p>`+G.map((g,gi)=>`<div class="grp"><button class="gn" type="button" data-gnum="${gi}" aria-label="番号を指定して移動">${gi+1}</button><div class="gt">${esc(g.k)}<small>${g.a.length}件</small></div><div class="gm"><button type="button" data-gmv="up" data-gi="${gi}" aria-label="置き場所を1つ上へ">▲</button><button type="button" data-gmv="dn" data-gi="${gi}" aria-label="置き場所を1つ下へ">▼</button></div></div>`+g.a.map(o=>itemHtml(o,-1)).join('')).join('');
+    }
+    $('list').innerHTML=h;
+    return;
+  }
   const g={};list.forEach(o=>{const k=dayKey(o.t);(g[k]??=[]).push(o)});
-  $('list').innerHTML=Object.entries(g).map(([d,a])=>`<div class="day"><span>${d}　${a.length}件</span><button type="button" data-rep="${esc(a.map(o=>o.id).join(','))}">報告文</button></div>${a.map(o=>`<div class="item" role="button" tabindex="0" data-id="${esc(o.id)}">${o.thumb?`<img src="${esc(o.thumb)}" alt="">`:'<div class="nph">写真なし</div>'}<div><div class="t">${hm(o.t)}<span class="st s${o.st}">${STATES[o.st]}</span>${o.src?`<span>${esc(o.src)}</span>`:''}${o.kind?`<span>${esc(o.kind)}</span>`:''}</div><div class="p">${esc(placeText(o)||'場所未入力')}</div><div class="a">${esc(o.addr||'')}</div><div class="c">${esc(o.comment||'')}</div></div><button class="idel" type="button" data-del="${esc(o.id)}">削除</button></div>`).join('')}`).join('');
+  $('list').innerHTML=Object.entries(g).map(([d,a])=>`<div class="day"><span>${d}　${a.length}件</span><button type="button" data-rep="${esc(a.map(o=>o.id).join(','))}">報告文</button></div>${a.map(o=>itemHtml(o,0)).join('')}`).join('');
 }
+const grpKey=o=>o.station||[o.bld,o.spot,o.place].filter(Boolean).join(' ')||'場所未入力';
+function groups(list){const m=new Map();list.forEach(o=>{const k=grpKey(o);if(!m.has(k))m.set(k,[]);m.get(k).push(o)});return [...m].map(([k,a])=>({k,a}))}
+async function applySeq(arr,keepEl){
+  const ords=arr.map(o=>o.ord).sort((a,b)=>a-b),ch=[];
+  arr.forEach((o,i)=>{if(o.ord!==ords[i]){o.ord=ords[i];ch.push(o)}});
+  render();
+  const el=keepEl&&$('list').querySelector(keepEl);if(el)el.scrollIntoView({block:'center'});
+  for(const o of ch){try{await putRec(o)}catch(e){toast('並び順を保存できませんでした');break}}
+}
+function moveGroupTo(gi,ni){
+  const G=groups(view());if(gi<0||gi>=G.length)return;ni=Math.min(G.length-1,Math.max(0,ni));if(ni===gi)return;
+  const g=G.splice(gi,1)[0];G.splice(ni,0,g);
+  applySeq(G.flatMap(x=>x.a),`[data-gnum="${ni}"]`);
+}
+async function reorder(list,id,ni){
+  const m=list.find(o=>o.id===id);if(!m)return;
+  const ords=list.map(o=>o.ord).sort((a,b)=>a-b),arr=list.filter(o=>o.id!==id);arr.splice(ni,0,m);
+  const ch=[];arr.forEach((o,i)=>{if(o.ord!==ords[i]){o.ord=ords[i];ch.push(o)}});
+  render();
+  const el=$('list').querySelector(`.item[data-id="${id}"]`);if(el)el.scrollIntoView({block:'center'});
+  for(const o of ch){try{await putRec(o)}catch(e){toast('並び順を保存できませんでした');break}}
+}
+function moveItem(id,d){
+  let list=view();
+  if(cfg.view==='group'){const o=list.find(x=>x.id===id);if(!o)return;const k=grpKey(o);list=list.filter(x=>grpKey(x)===k)}
+  const i=list.findIndex(o=>o.id===id),j=i+d;if(i<0||j<0||j>=list.length)return;reorder(list,id,j)
+}
+let mvId=null,mvG=-1;
+function openMv(id){
+  const list=view(),i=list.findIndex(o=>o.id===id);if(i<0)return;mvId=id;mvG=-1;
+  $('mvtxt').textContent=`いま${i+1}番目です。何番目に移動しますか？（1〜${list.length}）`;$('mvn').value=i+1;$('mvn').max=list.length;$('mvdlg').classList.add('on');
+  setTimeout(()=>{try{$('mvn').focus();$('mvn').select()}catch(e){}},50);
+}
+function openMvG(gi){
+  const G=groups(view());if(gi<0||gi>=G.length)return;mvId=null;mvG=gi;
+  $('mvtxt').textContent=`「${G[gi].k}」は、いま${gi+1}番目です。何番目に移動しますか？（1〜${G.length}）`;$('mvn').value=gi+1;$('mvn').max=G.length;$('mvdlg').classList.add('on');
+  setTimeout(()=>{try{$('mvn').focus();$('mvn').select()}catch(e){}},50);
+}
+$('mvno').addEventListener('click',()=>{$('mvdlg').classList.remove('on');mvId=null;mvG=-1});
+$('mvgo').addEventListener('click',()=>{
+  const v=parseInt($('mvn').value,10)||0;
+  if(mvG>=0){const gi=mvG;mvG=-1;if(!v){toast('番号を入れてください');return}$('mvdlg').classList.remove('on');moveGroupTo(gi,v-1);return}
+  const list=view(),n=Math.min(list.length,Math.max(1,v));
+  if(!mvId||!n){toast('番号を入れてください');return}
+  $('mvdlg').classList.remove('on');const id=mvId;mvId=null;reorder(list,id,n-1);
+});
+$('mvn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('mvgo').click()}});
+$('sortTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cfg.sort=b.dataset.s;saveCfg();render();window.scrollTo(0,0)});
 const placeText=o=>[o.station,o.bld,o.spot,o.place].filter(Boolean).join(' ');
 $('list').addEventListener('click',e=>{
-  const r=e.target.closest('[data-rep]');if(r){openReport(r.dataset.rep.split(','));return}
+  const r=e.target.closest('[data-rep]');if(r){openReport(r.dataset.rep.split(','),!!r.dataset.keep);return}
+  const mv=e.target.closest('[data-mv]');if(mv){moveItem(mv.dataset.id,mv.dataset.mv==='up'?-1:1);return}
+  const nm=e.target.closest('[data-num]');if(nm){openMv(nm.dataset.num);return}
+  const gm=e.target.closest('[data-gmv]');if(gm){const gi=+gm.dataset.gi;moveGroupTo(gi,gi+(gm.dataset.gmv==='up'?-1:1));return}
+  const gn=e.target.closest('[data-gnum]');if(gn){openMvG(+gn.dataset.gnum);return}
+  const vv=e.target.closest('[data-v]');if(vv){cfg.view=vv.dataset.v==='group'?'group':'item';saveCfg();render();return}
   const d=e.target.closest('[data-del]');
   if(d){
     if(!d.classList.contains('ask')){d.classList.add('ask');d.textContent='本当に削除';clearTimeout(d._t);d._t=setTimeout(()=>{d.classList.remove('ask');d.textContent='削除'},3000);return}
@@ -439,6 +536,7 @@ function hide(id){$(id).classList.remove('on');if(!sheets.some(s=>$(s).classList
 $('close').addEventListener('click',()=>{hide('sheet');cur=null});
 $('save').addEventListener('click',async()=>{
   if(!cur)return;readForm();
+  if(cur.ord==null){normOrd();cur.ord=items.reduce((x,o)=>o.ord==null?x:Math.max(x,o.ord),-1)+1}
   try{await putRec(clean(cur));hide('sheet');cur=null;await reload();toast('保存しました')}
   catch(e){toast('保存できませんでした（'+(e&&e.name||'不明')+'）')}
 });
@@ -478,12 +576,12 @@ $('lib').addEventListener('change',e=>onFile(e.target.files[0],false));
 
 /* ---------- 報告文 ---------- */
 let repIds=[];
-function repText(o){
-  return [`■ ${full(o.t)}`,`場所：${[cfg.name,placeText(o)].filter(Boolean).join(' ')||'（未入力）'}`,o.addr?`住所：${o.addr}`:'',o.kind?`種類：${o.kind}`:'',o.src?`情報元：${o.src}`:'',o.comment?`内容：${o.comment}`:'',o.lat!=null?`地図：${mapUrl(o)}`:''].filter(Boolean).join('\n');
+function repText(o,n){
+  return [`■ ${n?n+'. ':''}${full(o.t)}`,`場所：${[cfg.name,placeText(o)].filter(Boolean).join(' ')||'（未入力）'}`,o.addr?`住所：${o.addr}`:'',o.kind?`種類：${o.kind}`:'',o.src?`情報元：${o.src}`:'',o.comment?`内容：${o.comment}`:'',o.lat!=null?`地図：${mapUrl(o)}`:''].filter(Boolean).join('\n');
 }
-function openReport(ids){
-  repIds=ids;const list=items.filter(o=>ids.includes(o.id)).sort((a,b)=>a.t-b.t);
-  $('rtext').textContent=`【不法投棄の記録】${list.length}件\n\n`+list.map(repText).join('\n\n');
+function openReport(ids,keep){
+  repIds=ids;const list=keep?ids.map(id=>items.find(o=>o.id===id)).filter(Boolean):items.filter(o=>ids.includes(o.id)).sort((a,b)=>a.t-b.t);
+  $('rtext').textContent=`【不法投棄の記録】${list.length}件${keep?'（並び順）':''}\n\n`+list.map((o,i)=>repText(o,keep?i+1:0)).join('\n\n');
   show('rsheet');
 }
 $('rep1').addEventListener('click',()=>{if(!cur)return;readForm();$('rtext').textContent='【不法投棄の記録】\n\n'+repText(cur);repIds=cur._new?[]:[cur.id];show('rsheet')});
